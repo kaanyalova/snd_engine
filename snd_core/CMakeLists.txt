@@ -74,6 +74,7 @@ add_library(snd_core STATIC
         Renderer/RenderGraphImpl/TestRenderPass.hpp
         Renderer/RenderGraph/BufferAttachment.cpp
         Renderer/RenderGraph/BufferAttachment.hpp
+        TemplateHelpers/AllowBitOps.hpp
 )
 
 # include dir is the parent so includes read "snd_core/Window.hpp"

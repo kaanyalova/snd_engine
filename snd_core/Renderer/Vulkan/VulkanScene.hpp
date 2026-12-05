@@ -14,7 +14,7 @@
 class Scene;
 class VulkanRenderer;
 
-using CommandBufferRecordLambda = std::function<void(vk::raii::CommandBuffer& command_buffer)>;
+using CommandBufferRecordLambda = VulkanImageCommandLambda;
 
 struct VulkanSceneData {
     vk::DeviceAddress vertices;
@@ -30,7 +30,7 @@ class VulkanScene {
     explicit VulkanScene(VulkanRenderer& renderer, Scene& scene);
 
     auto run_create_commands(vk::raii::CommandBuffer& command_buffer) -> void;
-    auto push_create_command(CommandBufferRecordLambda&& record) -> void;
+    auto push_create_command(CommandBufferRecordLambda record) -> void;
     auto build_indirect_draw_commands() -> void;
     auto build_and_get_indirect_draw_commands() -> const std::vector<vk::DrawIndexedIndirectCommand>& {
         build_indirect_draw_commands();

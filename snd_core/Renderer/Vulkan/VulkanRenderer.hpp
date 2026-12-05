@@ -33,6 +33,7 @@ class VulkanRenderer {
     auto set_up_dynamic_state() -> void;
     auto process() -> void;
 
+    auto get_scene() -> std::optional<VulkanScene*> { return std::make_optional(m_loaded_scene.get()); }
     auto get_device() -> VulkanDevice& { return m_device.value(); }
     auto get_swapchain() -> VulkanSwapchain& { return m_swapchain.value(); }
     auto get_imgui_descriptor_pool() -> const vk::DescriptorPool& { return *m_imgui_descriptor_pool; }

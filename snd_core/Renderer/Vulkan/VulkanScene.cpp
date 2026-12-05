@@ -25,7 +25,7 @@ auto VulkanScene::run_create_commands(vk::raii::CommandBuffer& command_buffer) -
     }
 }
 
-auto VulkanScene::push_create_command(CommandBufferRecordLambda&& record) -> void {
+auto VulkanScene::push_create_command(CommandBufferRecordLambda record) -> void {
     m_scene_create_commands.emplace_back(std::move(record));
 }
 
@@ -64,7 +64,11 @@ auto VulkanScene::bind_images_to_descriptors() -> void {
 auto VulkanScene::load_images_to_gpu() -> void {
     for (auto& image : m_scene.get_data().images) {
         ImageView view = image.view_of(m_scene.get_data().image_data);
-        m_images.emplace_back(std::make_unique<VulkanImage>(m_renderer, *this, view));
+        auto& vulkan_image = m_images.emplace_back(std::make_unique<VulkanImage>(m_renderer, view));
+
+        if (vulkan_image->has_command()) {
+            push_create_command(*vulkan_image->get_command());
+        }
     }
 }
 
@@ -168,15 +172,15 @@ auto VulkanScene::load_scene_buffers() -> void {
     m_indirect_command_buffer = std::make_unique<VulkanBuffer>(
         m_renderer,
         sizeof(vk::DrawIndexedIndirectCommand) * m_draw_indexed_indirect_commands.size(),
-        vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer
+        vk::BufferUsageFlagBits::eTransferDst
+            | vk::BufferUsageFlagBits::eStorageBuffer
             | vk::BufferUsageFlagBits::eIndirectBuffer
     );
     m_indirect_command_buffer->upload(m_draw_indexed_indirect_commands);
 
     const VulkanSceneData scene_data_on_gpu = get_gpu_scene_data();
-    m_scene_buffer = std::make_unique<VulkanBuffer>(
-        m_renderer, sizeof(VulkanSceneData), vk::BufferUsageFlagBits::eStorageBuffer
-    );
+    m_scene_buffer =
+        std::make_unique<VulkanBuffer>(m_renderer, sizeof(VulkanSceneData), vk::BufferUsageFlagBits::eStorageBuffer);
     m_scene_buffer->copy_to_buffer(&scene_data_on_gpu, 0, sizeof(VulkanSceneData));
 }
 

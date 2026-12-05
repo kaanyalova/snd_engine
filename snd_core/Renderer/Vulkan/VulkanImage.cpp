@@ -1,8 +1,8 @@
 #include "VulkanImage.hpp"
 
 #include "VulkanRenderer.hpp"
-#include "VulkanScene.hpp"
-VulkanImage::VulkanImage(VulkanRenderer& renderer, VulkanScene& scene, const ImageView& image) : m_renderer(renderer) {
+
+VulkanImage::VulkanImage(VulkanRenderer& renderer, const ImageView& image) : m_renderer(renderer) {
     m_width = image.width;
     m_height = image.height;
     m_format = image.format;
@@ -10,7 +10,15 @@ VulkanImage::VulkanImage(VulkanRenderer& renderer, VulkanScene& scene, const Ima
     allocate_image(image);
     allocate_image_buffer(image);
     copy_image_data_to_buffer(image);
-    copy_buffer_to_image(scene);
+    copy_buffer_to_image();
+}
+
+auto VulkanImage::run_command(vk::raii::CommandBuffer& command_buffer) const -> void {
+    if (!m_command.has_value()) {
+        return;
+    }
+
+    (*m_command)(command_buffer);
 }
 
 auto VulkanImage::allocate_image(const ImageView& image) -> void {
@@ -55,8 +63,13 @@ auto VulkanImage::allocate_image(const ImageView& image) -> void {
     m_image_view = m_renderer.get_device().inner().createImageView(image_view_create_info);
 }
 
-auto VulkanImage::copy_buffer_to_image(VulkanScene& scene) -> void {
-    auto command = [&](const vk::raii::CommandBuffer& command_buffer) {
+auto VulkanImage::copy_buffer_to_image() -> void {
+    // no need to copy the image if the data is empty, this is probably used in
+    if (m_buffer == nullptr) {
+        return;
+    }
+
+    auto command = [this](vk::raii::CommandBuffer& command_buffer) {
         auto image_barrier = vk::ImageMemoryBarrier2 {
             .srcStageMask = vk::PipelineStageFlagBits2::eNone,
             .srcAccessMask = vk::AccessFlagBits2::eNone,
@@ -121,9 +134,10 @@ auto VulkanImage::copy_buffer_to_image(VulkanScene& scene) -> void {
             .pImageMemoryBarriers = &image_barrier_read,
         };
 
-        command_buffer.pipelineBarrier2(barrier_dependency_info);
+        command_buffer.pipelineBarrier2(barrier_dependency_read_info);
     };
-    scene.push_create_command(command);
+
+    set_command(std::move(command));
 }
 
 auto VulkanImage::allocate_image_buffer(const ImageView& image) -> void {
@@ -141,6 +155,10 @@ auto VulkanImage::allocate_image_buffer(const ImageView& image) -> void {
 }
 
 auto VulkanImage::copy_image_data_to_buffer(const ImageView& image) -> void {
+    if (m_buffer == nullptr || image.data.empty()) {
+        return;
+    }
+
     void* buffer = m_buffer.getAllocation().map();
     std::memcpy(buffer, image.data.data(), image.data.size());
     m_buffer.getAllocation().unmap();
