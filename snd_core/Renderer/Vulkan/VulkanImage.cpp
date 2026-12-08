@@ -2,26 +2,21 @@
 
 #include "VulkanRenderer.hpp"
 
-VulkanImage::VulkanImage(VulkanRenderer& renderer, const ImageView& image) : m_renderer(renderer) {
-    m_width = image.width;
-    m_height = image.height;
-    m_format = image.format;
-
-    allocate_image(image);
-    allocate_image_buffer(image);
-    copy_image_data_to_buffer(image);
-    copy_buffer_to_image();
+VulkanImage::VulkanImage(VulkanRenderer& renderer, ImageLayout layout) : m_renderer(renderer), m_layout(layout) {
 }
 
-auto VulkanImage::run_command(vk::raii::CommandBuffer& command_buffer) const -> void {
-    if (!m_command.has_value()) {
-        return;
-    }
+auto VulkanImage::load_image(const vk::CommandBuffer& command_buffer, ImageView image_view) -> void {
+    // make sure that the image view i am copying to has the same layout as the image
+    assert(m_layout.format == image_view.layout.format);
+    assert(m_layout.height == image_view.layout.height);
+    assert(m_layout.width == image_view.layout.width);
 
-    (*m_command)(command_buffer);
+    allocate_image_buffer(image_view.layout);
+    copy_image_data_to_buffer(image_view);
+    copy_buffer_to_image(command_buffer);
 }
 
-auto VulkanImage::allocate_image(const ImageView& image) -> void {
+auto VulkanImage::allocate_image() -> void {
     // todo: the image type is probably rgba8, and the gpu probably supports it but its better
     // to convert it to a format that i am sure that the gpu supports and the image format is
 
@@ -30,8 +25,8 @@ auto VulkanImage::allocate_image(const ImageView& image) -> void {
         .format = vk::Format::eR8G8B8A8Srgb,
         .extent =
             vk::Extent3D {
-                .width = image.width,
-                .height = image.height,
+                .width = m_layout.width,
+                .height = m_layout.height,
                 .depth = 1,
             },
         .mipLevels = 1,
@@ -63,84 +58,80 @@ auto VulkanImage::allocate_image(const ImageView& image) -> void {
     m_image_view = m_renderer.get_device().inner().createImageView(image_view_create_info);
 }
 
-auto VulkanImage::copy_buffer_to_image() -> void {
+auto VulkanImage::copy_buffer_to_image(const vk::CommandBuffer& command_buffer) -> void {
     // no need to copy the image if the data is empty, this is probably used in
     if (m_buffer == nullptr) {
         return;
     }
 
-    auto command = [this](vk::raii::CommandBuffer& command_buffer) {
-        auto image_barrier = vk::ImageMemoryBarrier2 {
-            .srcStageMask = vk::PipelineStageFlagBits2::eNone,
-            .srcAccessMask = vk::AccessFlagBits2::eNone,
-            .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
-            .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
-            .oldLayout = vk::ImageLayout::eUndefined,
-            .newLayout = vk::ImageLayout::eTransferDstOptimal,
-            .image = m_image,
-            .subresourceRange = vk::ImageSubresourceRange {
-                .aspectMask = vk::ImageAspectFlagBits::eColor,
-                .levelCount = 1,
-                .layerCount = 1,
-            },
-        };
-
-        auto barrier_dependency_info = vk::DependencyInfo {
-            .imageMemoryBarrierCount = 1,
-            .pImageMemoryBarriers = &image_barrier,
-        };
-
-        command_buffer.pipelineBarrier2(barrier_dependency_info);
-        command_buffer.copyBufferToImage(
-            m_buffer,
-            m_image,
-            vk::ImageLayout::eTransferDstOptimal,
-            {vk::BufferImageCopy {
-                .bufferOffset = 0,
-                .imageSubresource =
-                    vk::ImageSubresourceLayers {
-                        .aspectMask = vk::ImageAspectFlagBits::eColor,
-                        .mipLevel = 0,
-                        .layerCount = 1,
-                    },
-                .imageExtent = vk::Extent3D {
-                    .width = m_width,
-                    .height = m_height,
-                    .depth = 1,
-                },
-            }}
-        );
-
-        // todo: support mips
-        // std::vector<vk::BufferImageCopy> copy_regions = {};
-
-        auto image_barrier_read = vk::ImageMemoryBarrier2 {
-            .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
-            .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
-            .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
-            .dstAccessMask = vk::AccessFlagBits2::eShaderRead,
-            .oldLayout = vk::ImageLayout::eTransferDstOptimal,
-            .newLayout = vk::ImageLayout::eReadOnlyOptimal,
-            .image = m_image,
-            .subresourceRange = vk::ImageSubresourceRange {
-                .aspectMask = vk::ImageAspectFlagBits::eColor,
-                .levelCount = 1,
-                .layerCount = 1,
-            },
-        };
-
-        auto barrier_dependency_read_info = vk::DependencyInfo {
-            .imageMemoryBarrierCount = 1,
-            .pImageMemoryBarriers = &image_barrier_read,
-        };
-
-        command_buffer.pipelineBarrier2(barrier_dependency_read_info);
+    auto image_barrier = vk::ImageMemoryBarrier2 {
+        .srcStageMask = vk::PipelineStageFlagBits2::eNone,
+        .srcAccessMask = vk::AccessFlagBits2::eNone,
+        .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
+        .oldLayout = vk::ImageLayout::eUndefined,
+        .newLayout = vk::ImageLayout::eTransferDstOptimal,
+        .image = m_image,
+        .subresourceRange = vk::ImageSubresourceRange {
+            .aspectMask = vk::ImageAspectFlagBits::eColor,
+            .levelCount = 1,
+            .layerCount = 1,
+        },
     };
 
-    set_command(std::move(command));
+    auto barrier_dependency_info = vk::DependencyInfo {
+        .imageMemoryBarrierCount = 1,
+        .pImageMemoryBarriers = &image_barrier,
+    };
+
+    command_buffer.pipelineBarrier2(barrier_dependency_info);
+    command_buffer.copyBufferToImage(
+        m_buffer,
+        m_image,
+        vk::ImageLayout::eTransferDstOptimal,
+        {vk::BufferImageCopy {
+            .bufferOffset = 0,
+            .imageSubresource =
+                vk::ImageSubresourceLayers {
+                    .aspectMask = vk::ImageAspectFlagBits::eColor,
+                    .mipLevel = 0,
+                    .layerCount = 1,
+                },
+            .imageExtent = vk::Extent3D {
+                .width = m_width,
+                .height = m_height,
+                .depth = 1,
+            },
+        }}
+    );
+
+    // todo: support mips
+    // std::vector<vk::BufferImageCopy> copy_regions = {};
+
+    auto image_barrier_read = vk::ImageMemoryBarrier2 {
+        .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
+        .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+        .dstAccessMask = vk::AccessFlagBits2::eShaderRead,
+        .oldLayout = vk::ImageLayout::eTransferDstOptimal,
+        .newLayout = vk::ImageLayout::eReadOnlyOptimal,
+        .image = m_image,
+        .subresourceRange = vk::ImageSubresourceRange {
+            .aspectMask = vk::ImageAspectFlagBits::eColor,
+            .levelCount = 1,
+            .layerCount = 1,
+        },
+    };
+
+    auto barrier_dependency_read_info = vk::DependencyInfo {
+        .imageMemoryBarrierCount = 1,
+        .pImageMemoryBarriers = &image_barrier_read,
+    };
+
+    command_buffer.pipelineBarrier2(barrier_dependency_read_info);
 }
 
-auto VulkanImage::allocate_image_buffer(const ImageView& image) -> void {
+auto VulkanImage::allocate_image_buffer(const ImageLayout& image) -> void {
     auto buffer_create_info = vk::BufferCreateInfo {
         .size = image.data.size(),
         .usage = vk::BufferUsageFlagBits::eTransferSrc,

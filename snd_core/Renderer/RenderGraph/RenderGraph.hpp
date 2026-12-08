@@ -20,7 +20,7 @@ struct RenderGraphBarrierState {
 
 class RenderGraph {
   public:
-    RenderGraph(VulkanScene& scene, VulkanRenderer& renderer);
+    RenderGraph(VulkanRenderer& renderer, VulkanScene& scene);
     auto get_renderer() -> VulkanRenderer& { return m_renderer; }
 
     auto new_pass(std::string_view name, RenderPass&& pass) -> void;

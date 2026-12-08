@@ -5,11 +5,12 @@
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_raii.hpp>
 
+#include "VulkanCommandBuffer.hpp"
 #include "snd_core/Image/Image.hpp"
 
 class VulkanRenderer;
 
-using VulkanImageCommandLambda = std::function<void(vk::raii::CommandBuffer& command_buffer)>;
+using VulkanImageCommandLambda = std::function<void(const vk::CommandBuffer& command_buffer)>;
 
 /**
  * An image that's allocated on the GPU and that's bound to one of the slots on the descriptor set
@@ -17,17 +18,17 @@ using VulkanImageCommandLambda = std::function<void(vk::raii::CommandBuffer& com
  */
 class VulkanImage {
   public:
-    VulkanImage(VulkanRenderer& renderer, const ImageView& image);
+    VulkanImage(VulkanRenderer& renderer, ImageLayout layout);
     auto inner() const -> const vk::Image& { return *m_image; }
     auto inner_view() const -> const vk::ImageView& { return *m_image_view; }
+
+    auto load_image(const vk::CommandBuffer& command_buffer, ImageView image_view) -> void;
 
     // this is to be called when the image is loaded by the scene and it is bound to the descriptor
     auto set_slot(uint32_t slot) -> void { m_bound_slot = slot; }
 
-    // the creator of the image is responsible for running its commands
-    auto has_command() const -> bool { return m_command.has_value(); }
-    auto get_command() const -> const std::optional<VulkanImageCommandLambda>& { return m_command; }
-    auto run_command(vk::raii::CommandBuffer& command_buffer) const -> void;
+    VulkanImage(VulkanImage&&) noexcept = default;
+    ~VulkanImage();
 
   private:
     VulkanRenderer& m_renderer;
@@ -42,12 +43,12 @@ class VulkanImage {
 
     int32_t m_bound_slot = -1;
 
-    std::optional<VulkanImageCommandLambda> m_command = std::nullopt;
+    ImageLayout m_layout = {};
 
-    auto set_command(VulkanImageCommandLambda&& command) -> void { m_command = std::move(command); }
+    std::optional<ImageView> m_image_data_view = std::nullopt;
 
-    auto allocate_image(const ImageView& image) -> void;
-    auto allocate_image_buffer(const ImageView& image) -> void;
+    auto allocate_image() -> void;
+    auto allocate_image_buffer(const ImageLayout& image) -> void;
     auto copy_image_data_to_buffer(const ImageView& image) -> void;
-    auto copy_buffer_to_image() -> void;
+    auto copy_buffer_to_image(const vk::CommandBuffer& command_buffer) -> void;
 };

@@ -5,7 +5,7 @@
 #include "snd_core/Renderer/Vulkan/VulkanScene.hpp"
 #include "snd_core/Utils/HashUtils.hpp"
 
-RenderGraph::RenderGraph(VulkanRenderer& renderer) : m_renderer(renderer) {
+RenderGraph::RenderGraph(VulkanRenderer& renderer, VulkanScene& scene) : m_renderer(renderer), m_scene(scene) {
 }
 
 auto RenderGraph::new_pass(std::string_view name, RenderPass&& pass) -> void {
@@ -22,18 +22,8 @@ auto RenderGraph::new_color_attachment(std::string_view name, ColorAttachment&& 
 
 auto RenderGraph::create_image_resources() -> void {
     for (auto& attachment : m_color_attachments) {
-        Image image = Image {
-            .width = attachment.width,
-            .height = attachment.height,
-            .data = {},
-            .format = attachment.format,
-        };
-
-        // this shouldn't need to run any commands
-        auto vulkan_image = VulkanImage(m_renderer, image.view());
-        assert(vulkan_image.has_command() == false);
-
-        m_image_resources.emplace_back(std::move(vulkan_image));
+        VulkanImage image = VulkanImage(m_renderer, attachment.layout);
+        m_image_resources.emplace_back(std::move(image));
     }
 }
 

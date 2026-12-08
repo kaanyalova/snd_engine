@@ -64,11 +64,12 @@ auto VulkanScene::bind_images_to_descriptors() -> void {
 auto VulkanScene::load_images_to_gpu() -> void {
     for (auto& image : m_scene.get_data().images) {
         ImageView view = image.view_of(m_scene.get_data().image_data);
-        auto& vulkan_image = m_images.emplace_back(std::make_unique<VulkanImage>(m_renderer, view));
+        auto vulkan_image = std::make_unique<VulkanImage>(m_renderer, view.layout);
+        m_images.emplace_back(std::move(vulkan_image));
 
-        if (vulkan_image->has_command()) {
-            push_create_command(*vulkan_image->get_command());
-        }
+        push_create_command([&](const vk::CommandBuffer& command_buffer) {
+            vulkan_image->load_image(command_buffer, view);
+        });
     }
 }
 
